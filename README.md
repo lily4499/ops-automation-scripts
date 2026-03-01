@@ -1,478 +1,442 @@
 
-# Automation Scripts (Python + Bash) — Health Checks, Backups, Log Capture, Service Recovery 
+# Automation Scripts (Python + Bash) — Incident Response Automation Toolkit
 
-This project is my **ops automation toolkit** using **Bash + Python** on Linux.
+## Context
 
-I’m simulating a very real scenario I’ve seen in production:
-- a web service goes down
-- I need proof fast (status, logs)
-- I recover the service
-- I run a backup + verify it
-- I package everything so it’s easy to share as an “incident bundle”
+In real operations, speed matters—but so does proof.
+
+When a service goes down, I don’t want to rely on memory, manual steps, or terminal scrollback. I want a repeatable response pattern that tells me **what failed, what evidence I captured, what I recovered, and how I proved the service was healthy again**.
+
+This project shows how I automate the first part of incident response on Linux using **Bash and Python**. It focuses on the kind of work hiring teams expect from someone supporting production systems: **health validation, evidence capture, service recovery, backup execution, and verification**.
+
+Instead of reacting manually during pressure, I built an automation toolkit that helps me move with discipline:
+
+* confirm the failure fast
+* capture evidence before changing anything
+* recover the service safely
+* verify the recovery worked
+* create backup proof for operational continuity
 
 ---
 
 ## Problem
 
-In real operations, outages don’t wait for a meeting.
+In real environments, incidents often start the same way:
 
-A service can crash, CPU/memory can spike, and when you finally SSH in, you waste time doing the same manual steps:
-- check service status
-- check ports
-- curl the endpoint
-- grab logs
-- restart service
-- prove the fix
-- capture evidence for postmortem
+* a user says the application is down
+* the service is no longer responding
+* logs are scattered
+* recovery steps depend on who is on call
+* there is no clean record of what happened
 
-That manual work is slow and inconsistent, and it’s easy to miss something during stress.
+That creates real risk for operations teams:
+
+* **slower mean time to recovery**
+* **inconsistent troubleshooting**
+* **missing evidence for postmortems**
+* **manual recovery steps under pressure**
+* **weak backup validation after an incident**
+
+The problem is not just service failure. The bigger problem is when the response is **improvised, inconsistent, and hard to prove**.
 
 ---
 
 ## Solution
 
-I automated the “first 15 minutes of incident response” with scripts that:
+I built a lightweight **ops automation toolkit** using **Bash + Python** to standardize the most important early actions during an incident.
 
-- **Health Check (Bash):** verifies service state + port + curl endpoint
-- **Health Check (Python):** verifies HTTP endpoint + response time
-- **Backup (Bash):** creates a timestamped backup archive and logs the run
-- **Backup Verify (Python):** confirms the newest backup exists and is not empty
-- **Log Capture (Bash):** collects system + service logs into a timestamped incident bundle
-- **Service Recovery (Bash):** restarts the service and logs proof of success
+The toolkit automates:
 
-Everything writes to logs so I have evidence even after the terminal scrolls away.
+* **Health checks** to validate service status, port availability, and endpoint response
+* **Python-based endpoint validation** to confirm HTTP availability and response timing
+* **Log capture** to collect system and service evidence into a reusable incident bundle
+* **Service recovery** to restart failed services and record proof of success
+* **Backup execution** to create timestamped archives of important data or configs
+* **Backup verification** to confirm the latest backup exists and is usable
+
+This project turns manual “figure it out live” recovery into a **repeatable operational workflow** with clear evidence at every stage.
 
 ---
 
-## Architecture Diagram
+## Architecture
 
-Screenshot: screenshots/architecture.png
 ![Architecture Diagram](./screenshots/architecture.png)
 
+This project follows a simple but practical operational pattern:
 
-A scheduled timer triggers a Linux automation toolkit that runs four main actions—health checks, backups, log capture, and recovery—to keep services stable and produce proof logs.
+**Linux host → Automation toolkit → Health checks / Log capture / Service recovery / Backup verification → Logs and incident evidence**
 
----
+The automation layer acts like a small incident-response engine:
 
-## Step-by-step CLI 
+* it checks service health
+* captures operational evidence
+* performs recovery actions
+* validates service restoration
+* confirms backup integrity
 
-### Scenario I’m simulating
-
-I’m using **nginx** as a simple “production-like” service because it’s available on most Linux boxes.
-
-**Incident:** “User reports the website is down.”  
-**My goal:** prove it, capture evidence, recover service, verify service is back.
-
-> Have nginx installed:
-
-```bash
-sudo apt update
-sudo apt install -y nginx
-````
 
 ---
 
-### 1) Create the project folder structure
+## Workflow
 
-```bash
-mkdir -p automation-scripts/{bash,python,logs,backups,incident-bundles,screenshots}
-cd automation-scripts
-```
+### Goal 1 — Establish a healthy baseline before failure
 
----
+Before simulating an incident, I confirm the service is running normally so I can clearly compare healthy vs failed behavior.
 
-### 2) Make scripts executable (after adding code)
+**What I’m proving:**
 
-```bash
-chmod +x bash/*.sh python/*.py
-```
-
----
-
-### 3) Baseline check: service is healthy (before incident)
-
-```bash
-systemctl status nginx --no-pager
-curl -I http://localhost
-```
-
-✅ Expected:
-
-* nginx is `active (running)`
-* curl returns `HTTP/1.1 200 OK`
+* the service is active
+* the endpoint is reachable
+* the environment is stable before failure simulation
 
 **Screenshot:** `screenshots/00-baseline-healthy.png`
+**Should show:** service healthy and endpoint responding successfully.
 
-![Baseline Healthy](screenshots/00-baseline-healthy.png)
+![Baseline Healthy](./screenshots/00-baseline-healthy.png)
 
 ---
 
-### 4) Simulate the outage (service down)
+### Goal 2 — Simulate a real outage
 
-```bash
-sudo systemctl disable --now nginx
-sudo systemctl mask nginx
-sudo systemctl stop nginx
-systemctl status nginx --no-pager
-curl -I http://localhost || true
-```
+To test the automation properly, I simulate a production-style service outage.
 
-✅ Expected:
+**What I’m proving:**
 
-* nginx becomes `inactive (dead)` (or failed)
-* curl fails (connection refused / could not connect)
+* the service is no longer available
+* the endpoint is unreachable
+* the toolkit is being tested against a real failure state
 
 **Screenshot:** `screenshots/01-service-down.png`
-![Service Down](screenshots/01-service-down.png)
+**Should show:** the service stopped or failed, with the endpoint no longer responding.
+
+![Service Down](./screenshots/01-service-down.png)
 
 ---
 
-### 5) Run the Health Check (Bash) to confirm the failure
+### Goal 3 — Confirm the failure with automated health checks
 
-```bash
-./bash/health_check.sh nginx 80 http://localhost
-```
+Once the outage exists, I use automated validation to confirm the problem instead of relying on guesswork.
 
-✅ Expected output (example):
+**What I’m proving:**
 
-* ❌ service is NOT active
-* ❌ port is NOT listening (80)
-* ❌ curl check failed
-
-Also confirm the log proof:
-
-```bash
-tail -n 40 logs/health-check.log
-```
+* the service is not active
+* the expected port is not listening
+* the HTTP check fails as expected
 
 **Screenshot:** `screenshots/02-health-check-fail.png`
+**Should show:** failed health-check results confirming the outage.
 
-![Health Check Fail](screenshots/02-health-check-fail.png)
+![Health Check Fail](./screenshots/02-health-check-fail.png)
 
 ---
 
-### 6) Capture logs immediately (before touching anything)
+### Goal 4 — Capture incident evidence before making changes
 
-This is what I do in real ops — capture evidence first.
+In real ops work, I capture logs first so I preserve evidence before recovery actions change the system state.
 
-```bash
-./bash/log_capture.sh nginx "1 hour ago"
-ls -lh incident-bundles/
-```
+**What I’m proving:**
 
-✅ Expected:
-
-* a folder like: `incident-bundles/nginx-bundle-YYYYMMDD-HHMMSS`
-* an archive like: `incident-bundles/nginx-bundle-YYYYMMDD-HHMMSS.tar.gz`
+* incident evidence was collected immediately
+* logs were packaged into a reusable bundle
+* the environment is ready for troubleshooting or postmortem review
 
 **Screenshot:** `screenshots/03-incident-bundle-created.png`
+**Should show:** a generated incident bundle or archive for the failed service.
 
-![Incident Bundle Created](screenshots/03-incident-bundle-created.png)
+![Incident Bundle Created](./screenshots/03-incident-bundle-created.png)
 
 ---
 
-### 7) Recover the service (restart + proof)
+### Goal 5 — Recover the service with a repeatable response action
 
-```bash
-sudo systemctl unmask nginx
-sudo systemctl enable --now nginx
+After evidence collection, I run the recovery action to restore service quickly and consistently.
 
-./bash/service_recovery.sh nginx
-systemctl status nginx --no-pager
-```
+**What I’m proving:**
 
-✅ Expected:
-
-* nginx becomes `active (running)` again
-
-Proof log:
-
-```bash
-tail -n 60 logs/recovery.log
-```
+* the failed service can be brought back automatically
+* the recovery action writes proof
+* the system returns to a running state
 
 **Screenshot:** `screenshots/04-recovery-success.png`
-![Recovery Success](screenshots/04-recovery-success.png)
+**Should show:** the service running again after recovery.
+
+![Recovery Success](./screenshots/04-recovery-success.png)
 
 ---
 
-### 8) Validate the fix (endpoint up again)
+### Goal 6 — Validate that users can reach the service again
 
-```bash
-curl -I http://localhost
-```
+Recovery is not complete until the endpoint is reachable again from a user perspective.
 
-✅ Expected:
+**What I’m proving:**
 
-* `HTTP/1.1 200 OK`
+* the application responds after recovery
+* service restoration is visible at the endpoint level
+* recovery is validated, not assumed
 
 **Screenshot:** `screenshots/05-endpoint-healthy.png`
+**Should show:** successful endpoint response after recovery.
 
-![Endpoint Healthy](screenshots/05-endpoint-healthy.png)
+![Endpoint Healthy](./screenshots/05-endpoint-healthy.png)
 
 ---
 
-### 9) Run the Python health check (response time proof)
+### Goal 7 — Measure application health with Python-based verification
 
-```bash
-python3 python/health_check.py --url http://localhost
-```
+I also validate recovery using Python to confirm not just availability, but response quality and timing.
 
-✅ Expected:
+**What I’m proving:**
 
-* `✅ OK` + status code + time in ms
+* the HTTP endpoint is healthy
+* the application responds successfully
+* response timing is captured as additional evidence
 
 **Screenshot:** `screenshots/06-python-health-check.png`
+**Should show:** successful Python health-check output with response status and timing.
 
-![Python Health Check](screenshots/06-python-health-check.png)
+![Python Health Check](./screenshots/06-python-health-check.png)
 
 ---
 
-### 10) Run a backup (simulate config backup after incident)
+### Goal 8 — Run a post-incident backup
 
-After recovery, I like to back up configs/log proof (example: backup `/etc/nginx`).
+Once the service is stable again, I create a backup to protect critical configs or data after the incident.
 
-```bash
-./bash/backup.sh /etc/nginx ./backups
-ls -lh backups/
-tail -n 40 logs/backup.log
-```
+**What I’m proving:**
 
-✅ Expected:
-
-* `backups/nginx-YYYYMMDD-HHMMSS.tar.gz` exists
-* backup log shows success
+* a fresh backup can be created on demand
+* operational recovery includes continuity protection
+* the backup process records proof of completion
 
 **Screenshot:** `screenshots/07-backup-success.png`
+**Should show:** successful backup creation after service recovery.
 
-![Backup Success](screenshots/07-backup-success.png)
+![Backup Success](./screenshots/07-backup-success.png)
 
 ---
 
-### 11) Verify backup integrity (Python)
+### Goal 9 — Verify backup integrity
 
-```bash
-python3 python/backup_verify.py --backup-dir ./backups
-```
+A backup is only useful if I can prove it exists and is not empty.
 
-✅ Expected:
+**What I’m proving:**
 
-* shows latest backup file + size > 0
-* `✅ Backup verification passed`
+* the latest backup was detected successfully
+* the backup file contains data
+* backup verification is part of the operational workflow
 
 **Screenshot:** `screenshots/08-backup-verify.png`
-![alt text](image.png)
-![Backup Verify](screenshots/08-backup-verify.png)
+**Should show:** successful backup verification with valid file size/output.
+
+![Backup Verify](./screenshots/08-backup-verify.png)
 
 ---
 
+## Business Impact
 
----
+This project demonstrates the kind of automation that reduces operational risk in real environments.
 
-## Outcome
+**Operational value:**
 
-After running this project:
+* **faster incident response** through repeatable automation
+* **lower downtime** by reducing manual recovery delays
+* **better evidence collection** for troubleshooting and postmortems
+* **more consistent recovery execution** across incidents
+* **stronger backup confidence** through automated verification
 
-* I can **confirm outages fast** (service + port + endpoint)
-* I can **capture evidence first** (incident bundle with logs)
-* I can **recover services quickly** with repeatable steps
-* I can **prove recovery worked** (systemctl + curl + python check)
-* I can **run backups + verify** they are valid
+**Why this matters to a team:**
 
-This is the same type of automation I’d keep on a server to reduce downtime and make incident response consistent.
+* it improves reliability without requiring heavyweight tooling
+* it creates cleaner operational discipline during outages
+* it makes incident handling easier to standardize across engineers
+* it shows production thinking: **detect, preserve evidence, recover, verify**
 
 ---
 
 ## Troubleshooting
 
-### `Permission denied` when running scripts
+### Service recovery says success but the endpoint still fails
+
+This usually means the process came back, but the application is still unhealthy.
+
+Possible causes:
+
+* invalid service configuration
+* dependency failure
+* application binding to the wrong port
+* upstream startup issue
+
+---
+
+### Health check fails even though the service appears to be running
+
+This usually points to a gap between **process state** and **real service availability**.
+
+Possible causes:
+
+* the service is active but not listening
+* the wrong port is being checked
+* the endpoint path is incorrect
+* a firewall or local binding issue exists
+
+---
+
+### Incident bundle is incomplete
+
+This usually means the expected logs were not available in the source location or the service logs are stored differently on that host.
+
+Possible causes:
+
+* journald is used instead of traditional log files
+* retention is too short
+* the service name does not match the log source
+* permissions prevent full log collection
+
+---
+
+### Backup verification fails
+
+This usually means the backup did not complete correctly or the output path was wrong.
+
+Possible causes:
+
+* archive creation failed
+* destination path was invalid
+* the newest file is empty
+* the backup target was unavailable at runtime
+
+---
+
+### Service keeps failing after restart
+
+This means the restart restored service temporarily but did not fix root cause.
+
+Possible causes:
+
+* bad configuration
+* disk pressure
+* out-of-memory conditions
+* port conflicts
+* application-level crash loops
+
+This is exactly why I treat **restart as recovery**, not as the final solution.
+
+---
+
+## Useful CLI
+
+### General operational checks
 
 ```bash
-chmod +x bash/*.sh python/*.py
-```
-
-### nginx not installed
-
-```bash
-sudo apt update
-sudo apt install -y nginx
-```
-
-### Health check fails because service name is wrong
-
-List services:
-
-```bash
-systemctl list-units --type=service | grep -i nginx
-```
-
-### Port check fails but service says running
-
-Check listening ports:
-
-```bash
+systemctl status nginx --no-pager
+curl -I http://localhost
 sudo ss -tulnp | grep -E '(:80\b|:443\b)'
 ```
 
-### curl fails even though service is active
-
-Check nginx config:
+### Service discovery and validation
 
 ```bash
+systemctl list-units --type=service | grep -i nginx
 sudo nginx -t
 sudo systemctl restart nginx
 ```
 
-### log_capture bundle has missing logs
-
-Some distros don’t use `/var/log/syslog`. Try:
+### Log investigation
 
 ```bash
+sudo journalctl -u nginx --since "30 min ago" --no-pager | tail -n 120
 sudo journalctl -xe
 sudo tail -n 200 /var/log/messages || true
 ```
 
-### service keeps crashing after restart
-
-That means the restart is not the real fix. Check root cause:
+### System health checks
 
 ```bash
-sudo journalctl -u nginx --since "30 min ago" --no-pager | tail -n 120
 df -h
 free -m
-sudo nginx -t
+top
+ps aux --sort=-%mem | head -n 15
 ```
 
----
-
-## Notes (Ops mindset)
-
-* I always **capture logs first** before making changes.
-* I always **prove the fix** with both service status and endpoint checks.
-* I always keep logs in a folder so I can share proof in a postmortem.
-
-
-
----
-
-## Real ops rule of thumb
-
-* Restart = restore service
-
-* Root-cause fix = make it not happen again
-
-“Restart recovered the service quickly, then I investigated logs and system conditions to find and fix the root cause.”
-
-
-### 1) Disk full
-
-**Investigate**
-
-```bash
-df -h
-df -i
-sudo du -xh /var | sort -h | tail -n 30
-sudo journalctl -u nginx --since "1 hour ago" --no-pager | tail -n 200
-```
-
-**Fix**
-
-```bash
-# free space (common safe targets)
-sudo journalctl --vacuum-time=7d
-sudo apt-get clean
-sudo rm -rf /var/log/*.gz /var/log/*.[0-9] /var/log/*-???????? 2>/dev/null || true
-sudo rm -rf /var/cache/apt/archives/*.deb 2>/dev/null || true
-
-# restart after cleanup
-sudo systemctl restart nginx
-```
-
----
-
-
-### 2) Bad config (nginx example)
-
-**Investigate**
-
-```bash
-sudo nginx -t
-sudo journalctl -u nginx --since "30 min ago" --no-pager | tail -n 200
-sudo tail -n 200 /var/log/nginx/error.log 2>/dev/null || true
-```
-
-**Fix**
-
-```bash
-# revert last change (example: default site)
-sudo cp /etc/nginx/sites-available/default.bak /etc/nginx/sites-available/default 2>/dev/null || true
-
-# or edit and correct config
-sudo nano /etc/nginx/nginx.conf
-sudo nano /etc/nginx/sites-available/default
-
-# validate + reload/restart
-sudo nginx -t
-sudo systemctl reload nginx || sudo systemctl restart nginx
-```
-
----
-
-### 3) Port conflict (something else using port 80/443)
-
-**Investigate**
+### Port conflict checks
 
 ```bash
 sudo ss -ltnp | grep -E '(:80|:443)\b' || true
 sudo lsof -i :80
 sudo lsof -i :443
-sudo journalctl -u nginx --since "30 min ago" --no-pager | tail -n 200
 ```
 
-**Fix**
+### Backup visibility
 
 ```bash
-# stop the conflicting service (common examples)
-sudo systemctl stop apache2 2>/dev/null || true
-sudo systemctl stop httpd 2>/dev/null || true
-
-# or change nginx to a free port then reload (example edit)
-sudo nano /etc/nginx/sites-available/default
-sudo nginx -t
-sudo systemctl restart nginx
+ls -lh backups/
+tail -n 40 logs/backup.log
 ```
 
 ---
 
-### 4) OOM (out of memory kill)
+## Troubleshoot CLI
 
-**Investigate**
+### Disk pressure investigation
+
+```bash
+df -h
+df -i
+sudo du -xh /var | sort -h | tail -n 30
+```
+
+### Log-based root cause investigation
+
+```bash
+sudo journalctl -u nginx --since "1 hour ago" --no-pager | tail -n 200
+sudo tail -n 200 /var/log/nginx/error.log 2>/dev/null || true
+```
+
+### Configuration validation
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx || sudo systemctl restart nginx
+```
+
+### OOM investigation
 
 ```bash
 free -m
-top
 dmesg -T | egrep -i 'oom|killed process' | tail -n 50
 sudo journalctl --since "1 hour ago" --no-pager | egrep -i 'oom|killed process|out of memory' | tail -n 100
 systemctl show nginx -p NRestarts
 ```
 
-**Fix**
+### Immediate disk cleanup actions
 
 ```bash
-# immediate mitigation: restart service
-sudo systemctl restart nginx
-
-# reduce memory pressure (stop heavy processes you don’t need)
-ps aux --sort=-%mem | head -n 15
-sudo kill <PID>
-
-# add swap (quick stabilization)
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-swapon --show
+sudo journalctl --vacuum-time=7d
+sudo apt-get clean
+sudo rm -rf /var/log/*.gz /var/log/*.[0-9] /var/log/*-???????? 2>/dev/null || true
+sudo rm -rf /var/cache/apt/archives/*.deb 2>/dev/null || true
 ```
 
+### Port conflict mitigation
 
+```bash
+sudo systemctl stop apache2 2>/dev/null || true
+sudo systemctl stop httpd 2>/dev/null || true
+```
+
+---
+
+## Cleanup
+
+When testing is complete, I clean up generated operational artifacts so the environment stays organized.
+
+Cleanup typically includes:
+
+* removing temporary incident bundles
+* clearing test backup archives if they are no longer needed
+* rotating or removing test logs
+* restoring the service to its intended final state
+* unmasking or re-enabling any service changed during simulation
+
+This keeps the project reusable for future incident drills and makes the environment ready for another clean test cycle.
 
